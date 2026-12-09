@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#142632"><title>Inflatable Lab 2.0.8 — World Foundation</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87b6d4;font-family:system-ui,sans-serif;touch-action:none;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none}#hud{position:fixed;inset:0;pointer-events:none;color:#fff;user-select:none;-webkit-user-select:none}#header{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}#brand{background:#102a3cb8;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.3}#brand b{font-size:15px}#actions{display:flex;gap:7px;pointer-events:auto}button{border:1px solid #ffffff50;border-radius:11px;background:#173e59e8;color:white;font:600 14px system-ui;padding:12px 15px;min-height:45px;touch-action:none}button:active{background:#39799c}#joystick{position:absolute;width:138px;height:138px;border:2px solid #ffffff88;border-radius:50%;background:#132c3b66;transform:translate(-50%,-50%);display:none;pointer-events:none;box-shadow:0 0 0 6px #00000016 inset}#stick{position:absolute;width:59px;height:59px;border-radius:50%;background:#ffffffb5;border:2px solid #fff;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 3px 15px #0004}#bottom{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:12px;right:12px;display:flex;align-items:flex-end;justify-content:space-between}#hint{background:#102a3cb8;border-radius:10px;padding:9px 12px;font-size:12px;max-width:58%;line-height:1.5}#jump{pointer-events:auto;min-width:88px;min-height:62px;border-radius:20px}#menu{position:absolute;top:70px;right:12px;background:#102a3cf0;border-radius:12px;padding:15px;width:min(270px,calc(100vw - 24px));display:none;pointer-events:auto;font-size:13px}#menu.open{display:block}#menu label{display:flex;align-items:center;gap:8px;margin:12px 0}#menu input{width:100%}#status{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);padding:18px;background:#102a3cdd;border-radius:12px;text-align:center;display:none;pointer-events:auto}#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:5px;height:5px;background:#fff9;border-radius:50%;box-shadow:0 0 3px #0008}@media(max-width:430px){#brand{font-size:11px;padding:8px}#brand b{font-size:13px}button{padding:10px 11px}}
+</style></head><body><div id="hud"><div id="crosshair"></div><div id="header"><div id="brand"><b>Inflatable Lab 2.0.8</b><div>Sealed spherical chamber · atmospheric start</div></div><div id="actions"><button id="pushFabric" type="button">PUSH CHAMBER</button><button id="pauseToggle" type="button" aria-pressed="true">▶ Start</button><button id="eventsToggle" type="button">Events</button><button id="reset" type="button">Reset</button><button id="settings" type="button">☰</button></div></div><div id="menu"><b>World settings</b><label>Look sensitivity <input id="sensitivity" type="range" min="0.001" max="0.008" step="0.0005" value="0.003"></label><label><input id="invert" type="checkbox" style="width:auto"> Invert vertical look</label><label><input id="showHelp" type="checkbox" style="width:auto" checked> Show controls hint</label><p>Touch and drag to look around. Touch the left side to create a floating joystick; move your thumb to walk. Use two fingers for joystick and camera simultaneously.</p><p>Desktop: WASD, mouse drag, Space to jump, Shift to run. The coloured blocks are solid collision tests. The sealed chamber has no player collision yet. Air is conserved, with pressure responding to volume.</p></div><div id="joystick"><div id="stick"></div></div><div id="bottom"><div id="hint">Left: floating joystick · Drag: look<br>Aim at the ball and tap PUSH CHAMBER</div><button id="jump" type="button">JUMP</button></div><div id="status"></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ccbe8);scene.fog=new THREE.Fog(0x9ccbe8,65,190);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.06,250);const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.insertBefore(renderer.domElement,document.body.firstChild);
+scene.add(new THREE.HemisphereLight(0xd8edff,0x67794a,2));const sun=new THREE.DirectionalLight(0xfff0cc,2.0);sun.position.set(-25,45,-25);scene.add(sun);
+const grass=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshLambertMaterial({color:0x57914d}));grass.rotation.x=-Math.PI/2;scene.add(grass);
+// Non-interactive landscape markers make motion and depth immediately legible.
+const grid=new THREE.GridHelper(200,100,0x4a8543,0x4a8543);grid.position.y=.012;grid.material.transparent=true;grid.material.opacity=.23;scene.add(grid);
+const trunkMat=new THREE.MeshLambertMaterial({color:0x74523c}),leafMat=new THREE.MeshLambertMaterial({color:0x397747});
+for(let i=0;i<44;i++){const a=i*2.3999632297,r=23+Math.sqrt(i)*8,x=Math.cos(a)*r,z=Math.sin(a)*r;const tree=new THREE.Group();const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.35,3.1,7),trunkMat);trunk.position.y=1.55;tree.add(trunk);const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(1.8,1),leafMat);crown.position.y=4;tree.add(crown);tree.position.set(x,0,z);scene.add(tree)}
+const mat=new THREE.MeshLambertMaterial({color:0xc8d8dc});const marker=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.15,24),mat);marker.position.set(0,.075,-7);scene.add(marker);
+
+// Spherical sealed membrane test. One manufactured triangular fabric mesh with welded edges.
+const R=.9, LAT=16, LON=32, ambient=101325, initialGauge=0;
+const CENTRE=new THREE.Vector3(0,R+.045,-7);
+const clothNodes=[],clothLinks=[],faces=[],panels=[],panelMaps=[],linksSeen=new Set();
+function nodeAt(x,y,z){
+ const p=new THREE.Vector3(x,y,z),idx=clothNodes.length;
+ clothNodes.push({p,prev:p.clone(),rest:p.clone(),mass:.13,fixed:false});
+ return idx;
+}
+function connect(a,b,compliance){
+ if(a===b)return;const key=Math.min(a,b)+','+Math.max(a,b);
+ if(linksSeen.has(key))return;linksSeen.add(key);
+ clothLinks.push({a,b,rest:clothNodes[a].rest.distanceTo(clothNodes[b].rest),compliance});
+}
+const north=nodeAt(CENTRE.x,CENTRE.y+R,CENTRE.z);
+const rings=[];
+for(let j=1;j<LAT;j++){
+ const theta=Math.PI*j/LAT,ring=[];
+ for(let i=0;i<LON;i++){
+  const phi=2*Math.PI*i/LON;
+  ring.push(nodeAt(CENTRE.x+R*Math.sin(theta)*Math.cos(phi),CENTRE.y+R*Math.cos(theta),CENTRE.z+R*Math.sin(theta)*Math.sin(phi)));
+ }
+ rings.push(ring);
+}
+const south=nodeAt(CENTRE.x,CENTRE.y-R,CENTRE.z);
+function addTriangle(a,b,c){
+ const pa=clothNodes[a].rest,pb=clothNodes[b].rest,pc=clothNodes[c].rest;
+ const n=new THREE.Vector3().subVectors(pb,pa).cross(new THREE.Vector3().subVectors(pc,pa));
+ const mid=pa.clone().add(pb).add(pc).multiplyScalar(1/3);
+ if(n.dot(mid.sub(CENTRE))<0)[b,c]=[c,b];
+ faces.push([a,b,c]);
+ connect(a,b,.0000007);connect(b,c,.0000007);connect(c,a,.0000007);
+}
+for(let i=0;i<LON;i++){
+ const next=(i+1)%LON;
+ addTriangle(north,rings[0][i],rings[0][next]);
+ addTriangle(rings.at(-1)[i],south,rings.at(-1)[next]);
+}
+for(let j=0;j<rings.length-1;j++){
+ for(let i=0;i<LON;i++){
+  const next=(i+1)%LON,a=rings[j][i],b=rings[j][next],c=rings[j+1][i],d=rings[j+1][next];
+  addTriangle(a,c,b);addTriangle(b,c,d);
+ }
+}
+for(let j=0;j<rings.length;j++)for(let i=0;i<LON;i++){
+ connect(rings[j][i],rings[j][(i+2)%LON],.000012);
+ if(j+2<rings.length)connect(rings[j][i],rings[j+2][i],.000012);
+}
+const geo=new THREE.BufferGeometry(),indices=faces.flat();
+geo.setIndex(indices);
+geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(clothNodes.length*3),3));
+const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x20a9d1,roughness:.85,side:THREE.DoubleSide,transparent:true,opacity:.87}));
+mesh.frustumCulled=false;scene.add(mesh);
+panels.push({geo,mesh});panelMaps.push(clothNodes.map((_,i)=>i));
+function getVolume(){
+ let v=0;
+ for(const [a,b,c] of faces){
+  const p=clothNodes[a].p,q=clothNodes[b].p,r=clothNodes[c].p;
+  const ax=p.x-CENTRE.x,ay=p.y-CENTRE.y,az=p.z-CENTRE.z;
+  const bx=q.x-CENTRE.x,by=q.y-CENTRE.y,bz=q.z-CENTRE.z;
+  const cx=r.x-CENTRE.x,cy=r.y-CENTRE.y,cz=r.z-CENTRE.z;
+  v+=(ax*(by*cz-bz*cy)+ay*(bz*cx-bx*cz)+az*(bx*cy-by*cx))/6;
+ }
+ return v;
+}
+const volumeRest=getVolume();
+let airMassRT=ambient*volumeRest,pressure=0,chamberVolume=volumeRest;
+const chamberRay=new THREE.Raycaster(),normalTemp=new THREE.Vector3();
+function stepFabric(dt){
+ chamberVolume=Math.max(.05,getVolume());
+ pressure=Math.min(25000,Math.max(-30000,airMassRT/chamberVolume-ambient));
+ const forces=clothNodes.map(()=>new THREE.Vector3(0,-9.81,0));
+ // Pressure is a surface force (pressure * oriented triangle area), not a target shape.
+ // Approximate nodal mass and a limited force impulse keep the explicit prototype stable.
+ for(const [a,b,c] of faces){
+  const p=clothNodes[a].p,q=clothNodes[b].p,r=clothNodes[c].p;
+  const ab=new THREE.Vector3().subVectors(q,p),ac=new THREE.Vector3().subVectors(r,p);
+  normalTemp.crossVectors(ab,ac).multiplyScalar(pressure/6);
+  for(const id of [a,b,c])forces[id].addScaledVector(normalTemp,1/clothNodes[id].mass);
+ }
+ const damp=Math.exp(-3.2*dt);
+ for(let i=0;i<clothNodes.length;i++){
+  const n=clothNodes[i],f=forces[i];
+  const vx=(n.p.x-n.prev.x)*damp,vy=(n.p.y-n.prev.y)*damp,vz=(n.p.z-n.prev.z)*damp;
+  n.prev.copy(n.p);
+  const maxAccel=120;f.clampLength(0,maxAccel);
+  n.p.x+=vx+f.x*dt*dt;n.p.y+=vy+f.y*dt*dt;n.p.z+=vz+f.z*dt*dt;
+ }
+ for(let pass=0;pass<12;pass++){
+  for(const e of clothLinks){
+   const a=clothNodes[e.a],b=clothNodes[e.b];
+   const dx=b.p.x-a.p.x,dy=b.p.y-a.p.y,dz=b.p.z-a.p.z;
+   const length=Math.hypot(dx,dy,dz);if(length<1e-8)continue;
+   const corr=(length-e.rest)/(length*(2+e.compliance/(dt*dt)));
+   a.p.x+=dx*corr;a.p.y+=dy*corr;a.p.z+=dz*corr;
+   b.p.x-=dx*corr;b.p.y-=dy*corr;b.p.z-=dz*corr;
+  }
+  // Collision with ground; prevents fabric passing through grass.
+  for(const n of clothNodes)if(n.p.y<.035)n.p.y=.035;
+ }
+}
+function syncFabric(){
+ for(let k=0;k<panels.length;k++){
+  const {geo}=panels[k],map=panelMaps[k],pos=geo.attributes.position.array;
+  for(let i=0;i<map.length;i++){
+   const p=clothNodes[map[i]].p;pos[i*3]=p.x;pos[i*3+1]=p.y;pos[i*3+2]=p.z;
+  }
+  geo.attributes.position.needsUpdate=true;geo.computeVertexNormals();
+ }
+ chamberVolume=Math.max(.05,getVolume());pressure=airMassRT/chamberVolume-ambient;
+ const gauge=(pressure/1000).toFixed(2),vol=chamberVolume.toFixed(2);
+ fabricInfo.textContent=`Sealed ball · ${gauge} kPa gauge · ${vol} m³ · air mass fixed`;
+}
+const eventBox=document.createElement('div');
+eventBox.id='eventBox';
+eventBox.style.cssText='position:absolute;left:12px;top:112px;width:min(330px,74vw);max-height:40vh;overflow:auto;background:#0b2439e8;color:#eaf7ff;border:1px solid #ffffff44;border-radius:10px;padding:9px;font:11px/1.5 ui-monospace,monospace;pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain';
+eventBox.innerHTML='<b>EVENT VIEWER</b> <span style="opacity:.7">(latest first)</span><div id="eventLines"></div>';
+document.getElementById('hud').appendChild(eventBox);
+const eventLines=eventBox.querySelector('#eventLines');
+let simulationPaused=true;
+let eventStart=performance.now(),pushCount=0,previousPressure=initialGauge,previousVolume=volumeRest,negativeAlarm=false,lastSample=0,lastLog=0;
+function eventLog(message,kind='info'){
+ const line=document.createElement('div');line.style.cssText='padding:3px 0;border-bottom:1px solid #ffffff19;color:'+(kind==='warn'?'#ffd087':kind==='push'?'#9be9ff':'#eaf7ff');
+ line.textContent=`[${((performance.now()-eventStart)/1000).toFixed(1)}s] ${message}`;
+ eventLines.prepend(line);
+ while(eventLines.children.length>65)eventLines.lastElementChild.remove();
+}
+document.getElementById('eventsToggle').addEventListener('click',()=>{
+ eventBox.style.display=eventBox.style.display==='none'?'block':'none';
+});
+eventLog('Sphere created at 0 kPa gauge; air quantity fixed');
+eventLog('Simulation starts paused. Tap Start to run.');
+const pauseToggle=document.getElementById('pauseToggle');
+function setPaused(paused){
+ simulationPaused=paused;pauseToggle.textContent=paused?'▶ Resume':'⏸ Pause';
+ pauseToggle.setAttribute('aria-pressed',String(paused));
+ document.getElementById('pushFabric').disabled=paused;
+ accumulator=0;clock.getDelta();
+ eventLog(paused?'Simulation paused':'Simulation resumed');
+}
+pauseToggle.addEventListener('click',()=>setPaused(!simulationPaused));
+document.getElementById('pushFabric').disabled=true;
+function sampleEvents(now){
+ if(now-lastSample<350)return;
+ lastSample=now;
+ const kpa=pressure/1000,vol=chamberVolume;
+ if(!Number.isFinite(kpa)||!Number.isFinite(vol)){eventLog('Non-finite pressure or volume','warn');return}
+ if(kpa<0&&!negativeAlarm){eventLog(`Negative gauge pressure: ${kpa.toFixed(2)} kPa, V=${vol.toFixed(2)} m³`,'warn');negativeAlarm=true}
+ if(kpa>=0&&negativeAlarm){eventLog('Gauge pressure returned positive');negativeAlarm=false}
+ if(Math.abs(kpa-previousPressure/1000)>2.5&&now-lastLog>700){
+  eventLog(`Rapid pressure change: ${(previousPressure/1000).toFixed(2)} → ${kpa.toFixed(2)} kPa`,'warn');lastLog=now;
+ }
+ previousPressure=pressure;previousVolume=vol;
+}
+const fabricInfo=document.createElement('div');
+fabricInfo.style.cssText='position:absolute;top:66px;left:12px;max-width:65%;font:12px system-ui;color:white;background:#102a3cb8;padding:7px 9px;border-radius:9px;pointer-events:none';
+document.getElementById('hud').appendChild(fabricInfo);
+function pushFabric(){
+ if(simulationPaused)return;
+ camera.updateMatrixWorld();chamberRay.setFromCamera(new THREE.Vector2(0,0),camera);
+ const hits=chamberRay.intersectObjects(panels.map(p=>p.mesh),false),hit=hits[0];
+ if(!hit||hit.distance>15){eventLog('Push missed chamber');return}
+ pushCount++;eventLog(`Push #${pushCount} · P=${(pressure/1000).toFixed(2)} kPa · V=${chamberVolume.toFixed(2)} m³`,"push");
+ const dir=chamberRay.ray.direction;
+ for(const n of clothNodes){
+  const d=n.p.distanceTo(hit.point),weight=Math.exp(-d*d/(2*.43*.43));
+  // Velocity Verlet impulse into chamber, not teleporting geometry.
+  n.prev.addScaledVector(dir,-.065*weight);
+ }
+}
+document.getElementById('pushFabric').addEventListener('pointerdown',e=>{e.preventDefault();pushFabric()});
+syncFabric();
+// Player is a vertical capsule approximation: a horizontal circle and a vertical span.
+// All positions are in metres, velocities in m/s, forces represented as accelerations.
+const player={x:0,z:5,y:0,vy:0,vx:0,vz:0,eye:1.68,height:1.82,radius:.30,grounded:true};
+const PHYS={gravity:9.81,jumpSpeed:5.8,walkSpeed:4.1,runSpeed:7.2,groundAcceleration:24,airAcceleration:7,groundDrag:16,airDrag:1.2};
+const colliders=[];
+function solidBlock(x,z,w,d,h,color){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color}));
+ mesh.position.set(x,h/2,z);scene.add(mesh);
+ colliders.push({minX:x-w/2,maxX:x+w/2,minZ:z-d/2,maxZ:z+d/2,top:h});
+}
+// Static test geometry: low steps and blocks let us validate jumping, landing and wall contact.
+solidBlock(-4,-8,3,3,.45,0xc6a979);
+solidBlock(-4,-12,3,3,1.05,0xc6a979);
+solidBlock(3,-10,4,3,1.7,0x829ca7);
+solidBlock(8,-8,1.2,7,2.5,0xb2a78d);
+function horizontalResolve(){
+ for(const b of colliders){
+  if(player.y>=b.top-.025||player.y+player.height<=0)continue;
+  const cx=THREE.MathUtils.clamp(player.x,b.minX,b.maxX),cz=THREE.MathUtils.clamp(player.z,b.minZ,b.maxZ);
+  let dx=player.x-cx,dz=player.z-cz,dist=Math.hypot(dx,dz);
+  if(dist>=player.radius)continue;
+  if(dist<1e-7){
+   const sides=[{v:Math.abs(player.x-b.minX),nx:-1,nz:0},{v:Math.abs(b.maxX-player.x),nx:1,nz:0},{v:Math.abs(player.z-b.minZ),nx:0,nz:-1},{v:Math.abs(b.maxZ-player.z),nx:0,nz:1}].sort((a,b)=>a.v-b.v);
+   dx=sides[0].nx;dz=sides[0].nz;dist=0;
+  }else{dx/=dist;dz/=dist}
+  const push=player.radius-dist;player.x+=dx*push;player.z+=dz*push;
+  const into=player.vx*dx+player.vz*dz;if(into<0){player.vx-=into*dx;player.vz-=into*dz}
+ }
+}
+function physicsStep(dt){
+ let sx=move.x+(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0);
+ let f=move.y+(keys.has('KeyW')||keys.has('ArrowUp')?1:0)-(keys.has('KeyS')||keys.has('ArrowDown')?1:0);
+ const l=Math.hypot(sx,f);if(l>1){sx/=l;f/=l}
+ const speed=(keys.has('ShiftLeft')||keys.has('ShiftRight')?PHYS.runSpeed:PHYS.walkSpeed);
+ const targetX=(Math.cos(yaw)*sx-Math.sin(yaw)*f)*speed;
+ const targetZ=(-Math.sin(yaw)*sx-Math.cos(yaw)*f)*speed;
+ const accel=player.grounded?PHYS.groundAcceleration:PHYS.airAcceleration;
+ const deltaX=targetX-player.vx,deltaZ=targetZ-player.vz,mag=Math.hypot(deltaX,deltaZ),step=accel*dt;
+ if(mag>step){player.vx+=deltaX/mag*step;player.vz+=deltaZ/mag*step}else{player.vx=targetX;player.vz=targetZ}
+ if(l<.03){const drag=Math.exp(-(player.grounded?PHYS.groundDrag:PHYS.airDrag)*dt);player.vx*=drag;player.vz*=drag}
+ const oldY=player.y;
+ player.vy-=PHYS.gravity*dt;player.y+=player.vy*dt;
+ player.grounded=false;
+ let support=0;
+ if(player.vy<=0){
+  for(const b of colliders){
+   if(player.x+player.radius>b.minX&&player.x-player.radius<b.maxX&&player.z+player.radius>b.minZ&&player.z-player.radius<b.maxZ&&oldY>=b.top-.015&&player.y<=b.top&&b.top>support)support=b.top;
+  }
+  if(player.y<=support){player.y=support;player.vy=0;player.grounded=true}
+ }
+ player.x+=player.vx*dt;horizontalResolve();
+ player.z+=player.vz*dt;horizontalResolve();
+ player.x=THREE.MathUtils.clamp(player.x,-190,190);player.z=THREE.MathUtils.clamp(player.z,-190,190);
+ // Resolve ground support after horizontal movement, including stepping off edges.
+ if(player.grounded&&player.y>0){
+  const supported=colliders.some(b=>Math.abs(b.top-player.y)<.015&&player.x+player.radius>b.minX&&player.x-player.radius<b.maxX&&player.z+player.radius>b.minZ&&player.z-player.radius<b.maxZ);
+  if(!supported)player.grounded=false;
+ }
+}
+function jump(){if(player.grounded){player.vy=PHYS.jumpSpeed;player.grounded=false}}
+let yaw=0,pitch=0;const move={x:0,y:0};const keys=new Set();let joyPointer=null,lookPointer=null,joyOrigin={x:0,y:0},lookLast={x:0,y:0};const joy=document.getElementById('joystick'),stick=document.getElementById('stick'),menu=document.getElementById('menu');const joyRadius=49;
+function reset(){player.x=0;player.z=5;player.y=0;player.vy=0;player.vx=0;player.vz=0;player.grounded=true;yaw=0;pitch=0;move.x=0;move.y=0;hideJoystick()}
+function hideJoystick(){joyPointer=null;joy.style.display='none';stick.style.transform='translate(-50%,-50%)';move.x=move.y=0}
+function joystickAt(x,y){joyOrigin={x,y};joy.style.left=x+'px';joy.style.top=y+'px';joy.style.display='block';setStick(x,y)}
+function setStick(x,y){const dx=x-joyOrigin.x,dy=y-joyOrigin.y,len=Math.hypot(dx,dy),scale=len>joyRadius?joyRadius/len:1;const sx=dx*scale,sy=dy*scale;move.x=sx/joyRadius;move.y=-sy/joyRadius;stick.style.transform=`translate(calc(-50% + ${sx}px),calc(-50% + ${sy}px))`}
+function look(dx,dy){const sens=+document.getElementById('sensitivity').value;yaw-=dx*sens;pitch+=dy*sens*(document.getElementById('invert').checked?1:-1);pitch=THREE.MathUtils.clamp(pitch,-1.45,1.45)}
+// Controls capture pointer events; only the render canvas starts world gestures.
+const canvas=renderer.domElement;
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);if(e.pointerType==='touch'&&e.clientX<innerWidth*.45&&joyPointer===null){joyPointer=e.pointerId;joystickAt(e.clientX,e.clientY)}else if(lookPointer===null){lookPointer=e.pointerId;lookLast={x:e.clientX,y:e.clientY}}else if(joyPointer===null&&e.pointerType==='touch'){joyPointer=e.pointerId;joystickAt(e.clientX,e.clientY)}});
+canvas.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer){setStick(e.clientX,e.clientY)}else if(e.pointerId===lookPointer){look(e.clientX-lookLast.x,e.clientY-lookLast.y);lookLast={x:e.clientX,y:e.clientY}}});
+function endPointer(e){if(e.pointerId===joyPointer)hideJoystick();if(e.pointerId===lookPointer)lookPointer=null}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,endPointer);
+document.getElementById('jump').addEventListener('pointerdown',e=>{e.preventDefault();jump()});
+document.getElementById('reset').onclick=reset;document.getElementById('settings').onclick=()=>menu.classList.toggle('open');document.getElementById('showHelp').onchange=e=>document.getElementById('hint').style.display=e.target.checked?'':'none';
+addEventListener('keydown',e=>{if(e.target.matches('input'))return;keys.add(e.code);if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Space')jump()});addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{keys.clear();hideJoystick();lookPointer=null});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+// Fixed time step keeps collision and gravity consistent at different frame rates.
+const clock=new THREE.Clock();let accumulator=0;
+function frame(){
+ requestAnimationFrame(frame);
+ const elapsed=Math.min(clock.getDelta(),.05);
+ if(!simulationPaused)accumulator+=elapsed;
+ const dt=1/120;let iterations=0;
+ while(accumulator>=dt&&iterations++<7){physicsStep(dt);stepFabric(dt);accumulator-=dt}
+ if(iterations>=7)accumulator=0;
+ camera.position.set(player.x,player.y+player.eye,player.z);
+ camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ syncFabric();if(!simulationPaused)sampleEvents(performance.now());renderer.render(scene,camera);
+}
+frame();
+</script></body></html>
